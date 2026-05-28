@@ -26,26 +26,4 @@ TARGET_COLUMN_5 = "dificultat"
 TARGET_COLUMN_2 = "dificultat_binaria"
 
 KMEANS_N_CLUSTERS = 5
-NMF_N_TOPICS = 8
 UNSUPERVISED_SVD_COMPONENTS = 200
-N_TOP_WORDS = 12
-
-NUMERIC_FEATURES = [
-    "temps_preparacio",
-    "temps_preparacio_clip",
-    "racions",
-    "num_paraules_recepta",
-    "num_paraules_ingredients",
-    "num_paraules_elaboracio",
-    "num_caracters_elaboracio",
-    "num_ingredients_estimats",
-    "num_passos_estimats",
-    "te_utensilis",
-    "te_temps_preparacio",
-]
-
-CATEGORICAL_FEATURES = [
-    "categoria",
-    "estacio",
-    "tipus_plat",
-]

@@ -25,6 +25,13 @@ TEXT_COLUMNS = [
 
 NUMERIC_COLUMNS = ["id", "temps_preparacio", "racions"]
 TEXT_IMPUTATION_EXCLUDE_COLUMNS = [TARGET_COLUMN, "url"]
+NO_INFORMAT_VALUE = "no_informat"
+TEXT_NO_INFORMAT_COLUMNS = ["tipus_plat", "ingredients", "utensilis"]
+TEXT_NO_INFORMAT_VALUES = {
+    "tipus_plat": NO_INFORMAT_VALUE,
+    "ingredients": NO_INFORMAT_VALUE,
+    "utensilis": NO_INFORMAT_VALUE,
+}
 NUMERIC_IMPUTATION_EXCLUDE_COLUMNS = ["id"]
 
 
@@ -69,7 +76,19 @@ def normalize_missing_values(df: pd.DataFrame, columns: list[str]) -> pd.DataFra
 
     for column in columns:
         if column in df.columns:
-            df[column] = df[column].replace(r"^\s*$", np.nan, regex=True)
+            empty_mask = df[column].astype("string").str.match(r"^\s*$", na=False)
+            df.loc[empty_mask, column] = np.nan
+
+    return df
+
+
+def fill_no_informat_text_columns(df: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
+    df = df.copy()
+
+    for column in columns:
+        if column in df.columns:
+            fill_value = TEXT_NO_INFORMAT_VALUES.get(column, NO_INFORMAT_VALUE)
+            df[column] = df[column].fillna(fill_value)
 
     return df
 
@@ -101,6 +120,7 @@ def impute_text_with_knn(df: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
         column
         for column in columns
         if column in df.columns and column not in TEXT_IMPUTATION_EXCLUDE_COLUMNS
+        and column not in TEXT_NO_INFORMAT_COLUMNS
     ]
 
     if not available_columns:
@@ -236,15 +256,6 @@ def add_engineered_features(df: pd.DataFrame) -> pd.DataFrame:
     df["num_ingredients_estimats"] = df["ingredients"].apply(estimate_ingredients_count)
     df["num_passos_estimats"] = df["elaboracio"].apply(estimate_steps_count)
 
-    df["te_utensilis"] = df["utensilis"].apply(lambda x: 1 if len(clean_text(x)) > 0 else 0)
-    df["te_temps_preparacio"] = df["temps_preparacio"].notna().astype(int)
-
-    if "temps_preparacio" in df.columns:
-        upper_limit = df["temps_preparacio"].quantile(0.99)
-        df["temps_preparacio_clip"] = df["temps_preparacio"].clip(upper=upper_limit)
-    else:
-        df["temps_preparacio_clip"] = pd.NA
-
     return df
 
 
@@ -265,6 +276,7 @@ def preprocess_data(
     print(f"[preprocessing] Duplicats exactes eliminats: {rows_before - len(df)}")
 
     df = normalize_missing_values(df, TEXT_COLUMNS)
+    df = fill_no_informat_text_columns(df, TEXT_NO_INFORMAT_COLUMNS)
 
     for column in NUMERIC_COLUMNS:
         if column in df.columns:

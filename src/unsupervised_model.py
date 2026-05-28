@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 
 from sklearn.cluster import KMeans
-from sklearn.decomposition import NMF, TruncatedSVD
+from sklearn.decomposition import TruncatedSVD
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics import (
     adjusted_rand_score,
@@ -17,14 +17,15 @@ from config import (
     FIGURES_DIR,
     KMEANS_N_CLUSTERS,
     METRICS_DIR,
-    N_TOP_WORDS,
-    NMF_N_TOPICS,
     RANDOM_STATE,
     TARGET_COLUMN_2,
     TARGET_COLUMN_5,
     TEXT_COLUMN,
     UNSUPERVISED_SVD_COMPONENTS,
 )
+
+
+DIFFICULTY_ORDER = ["inexperts", "fàcil", "mitjana", "alta", "expert"]
 
 
 def prepare_unsupervised_data(df: pd.DataFrame) -> pd.DataFrame:
@@ -217,14 +218,15 @@ def save_cluster_outputs(df_kmeans: pd.DataFrame, metrics: dict) -> None:
     FIGURES_DIR.mkdir(parents=True, exist_ok=True)
 
     metrics_path = METRICS_DIR / "kmeans_metrics.csv"
-    pd.DataFrame([metrics]).to_csv(metrics_path, index=False, encoding="utf-8")
+    metrics_df = pd.DataFrame([metrics])
+    metrics_df.to_csv(metrics_path, index=False, encoding="utf-8")
+    print("\n[unsupervised] Mètriques KMeans:")
+    print(metrics_df)
     print(f"[unsupervised] Mètriques KMeans desades a: {metrics_path}")
 
     output_columns = [
         col
         for col in [
-            "id",
-            "recepta",
             "categoria",
             TARGET_COLUMN_5,
             TARGET_COLUMN_2,
@@ -235,9 +237,13 @@ def save_cluster_outputs(df_kmeans: pd.DataFrame, metrics: dict) -> None:
 
     assignments_path = METRICS_DIR / "kmeans_assignments.csv"
     df_kmeans[output_columns].to_csv(assignments_path, index=False, encoding="utf-8")
+    print("\n[unsupervised] Mostra assignacions KMeans:")
+    print(df_kmeans[output_columns].head(10))
     print(f"[unsupervised] Assignacions KMeans desades a: {assignments_path}")
 
     cluster_sizes = df_kmeans["cluster_kmeans"].value_counts().sort_index()
+    print("\n[unsupervised] Mida dels clústers KMeans:")
+    print(cluster_sizes)
 
     plt.figure(figsize=(8, 5))
     cluster_sizes.plot(kind="bar")
@@ -254,28 +260,13 @@ def save_cluster_outputs(df_kmeans: pd.DataFrame, metrics: dict) -> None:
         crosstab_5 = pd.crosstab(
             df_kmeans["cluster_kmeans"],
             df_kmeans[TARGET_COLUMN_5],
-        )
+        ).reindex(columns=DIFFICULTY_ORDER, fill_value=0)
 
         crosstab_5_path = METRICS_DIR / "kmeans_crosstab_5_classes.csv"
         crosstab_5.to_csv(crosstab_5_path, encoding="utf-8")
+        print("\n[unsupervised] Crosstab KMeans - dificultat 5 classes:")
+        print(crosstab_5)
         print(f"[unsupervised] Crosstab 5 classes desada a: {crosstab_5_path}")
-
-        normalized_5 = pd.crosstab(
-            df_kmeans["cluster_kmeans"],
-            df_kmeans[TARGET_COLUMN_5],
-            normalize="index",
-        )
-
-        plt.figure(figsize=(9, 5))
-        normalized_5.plot(kind="bar", stacked=True)
-        plt.title("Distribució de dificultat per clúster - KMeans")
-        plt.xlabel("Clúster")
-        plt.ylabel("Proporció")
-        plt.tight_layout()
-        output_path = FIGURES_DIR / "kmeans_difficulty_distribution_5_classes.png"
-        plt.savefig(output_path, dpi=150)
-        plt.close()
-        print(f"[unsupervised] Gràfic desat a: {output_path}")
 
     if TARGET_COLUMN_2 in df_kmeans.columns:
         crosstab_2 = pd.crosstab(
@@ -285,258 +276,61 @@ def save_cluster_outputs(df_kmeans: pd.DataFrame, metrics: dict) -> None:
 
         crosstab_2_path = METRICS_DIR / "kmeans_crosstab_2_classes.csv"
         crosstab_2.to_csv(crosstab_2_path, encoding="utf-8")
+        print("\n[unsupervised] Crosstab KMeans - dificultat binària:")
+        print(crosstab_2)
         print(f"[unsupervised] Crosstab 2 classes desada a: {crosstab_2_path}")
 
-        normalized_2 = pd.crosstab(
-            df_kmeans["cluster_kmeans"],
-            df_kmeans[TARGET_COLUMN_2],
-            normalize="index",
-        )
-
-        plt.figure(figsize=(8, 5))
-        normalized_2.plot(kind="bar", stacked=True)
-        plt.title("Distribució binària de dificultat per clúster - KMeans")
-        plt.xlabel("Clúster")
-        plt.ylabel("Proporció")
-        plt.tight_layout()
-        output_path = FIGURES_DIR / "kmeans_difficulty_distribution_2_classes.png"
-        plt.savefig(output_path, dpi=150)
-        plt.close()
-        print(f"[unsupervised] Gràfic desat a: {output_path}")
+    save_kmeans_correlation_matrix(df_kmeans)
 
 
-def run_nmf(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
-    """
-    Executa NMF per descobrir temes latents en les receptes.
-
-    Pipeline:
-    text_recepta -> TF-IDF -> NMF -> topic dominant
-
-    NMF no utilitza `dificultat` per entrenar.
-    """
-
-    print("\n[unsupervised] Entrenant NMF...")
-
-    vectorizer = TfidfVectorizer(
-        max_features=20000,
-        ngram_range=(1, 2),
-        min_df=2,
-        max_df=0.95,
-    )
-
-    tfidf_matrix = vectorizer.fit_transform(df[TEXT_COLUMN])
-
-    nmf = NMF(
-        n_components=NMF_N_TOPICS,
-        init="nndsvda",
-        random_state=RANDOM_STATE,
-        max_iter=500,
-    )
-
-    topic_matrix = nmf.fit_transform(tfidf_matrix)
-    dominant_topics = topic_matrix.argmax(axis=1)
-
-    df_result = df.copy()
-    df_result["topic_nmf"] = dominant_topics
-
-    feature_names = np.array(vectorizer.get_feature_names_out())
-
-    topic_rows = []
-
-    for topic_id, topic_weights in enumerate(nmf.components_):
-        top_indices = topic_weights.argsort()[::-1][:N_TOP_WORDS]
-
-        for rank, term_index in enumerate(top_indices, start=1):
-            topic_rows.append(
-                {
-                    "topic": topic_id,
-                    "rank": rank,
-                    "term": feature_names[term_index],
-                    "weight": topic_weights[term_index],
-                }
-            )
-
-    topics_df = pd.DataFrame(topic_rows)
-
-    metrics = {
-        "model": "NMF",
-        "n_topics": NMF_N_TOPICS,
-        "reconstruction_error": nmf.reconstruction_err_,
-    }
-
-    if TARGET_COLUMN_5 in df_result.columns:
-        metrics["ari_5_classes"] = adjusted_rand_score(
-            df_result[TARGET_COLUMN_5],
-            df_result["topic_nmf"],
-        )
-        metrics["nmi_5_classes"] = normalized_mutual_info_score(
-            df_result[TARGET_COLUMN_5],
-            df_result["topic_nmf"],
-        )
-
-    if TARGET_COLUMN_2 in df_result.columns:
-        metrics["ari_2_classes"] = adjusted_rand_score(
-            df_result[TARGET_COLUMN_2],
-            df_result["topic_nmf"],
-        )
-        metrics["nmi_2_classes"] = normalized_mutual_info_score(
-            df_result[TARGET_COLUMN_2],
-            df_result["topic_nmf"],
-        )
-
-    print("[unsupervised] NMF finalitzat.")
-    print(f"[unsupervised] Reconstruction error: {nmf.reconstruction_err_:.4f}")
-
-    return df_result, topics_df, metrics
-
-
-def save_nmf_outputs(
-    df_nmf: pd.DataFrame,
-    topics_df: pd.DataFrame,
-    metrics: dict,
-) -> None:
-    """
-    Desa resultats de NMF:
-    - mètriques
-    - assignació de tema dominant
-    - termes principals de cada tema
-    - taules creuades amb dificultat i categoria
-    - gràfics
-    """
-
-    METRICS_DIR.mkdir(parents=True, exist_ok=True)
-    FIGURES_DIR.mkdir(parents=True, exist_ok=True)
-
-    metrics_path = METRICS_DIR / "nmf_metrics.csv"
-    pd.DataFrame([metrics]).to_csv(metrics_path, index=False, encoding="utf-8")
-    print(f"[unsupervised] Mètriques NMF desades a: {metrics_path}")
-
-    topics_path = METRICS_DIR / "nmf_topics_terms.csv"
-    topics_df.to_csv(topics_path, index=False, encoding="utf-8")
-    print(f"[unsupervised] Termes NMF desats a: {topics_path}")
-
-    output_columns = [
-        col
-        for col in [
-            "id",
-            "recepta",
-            "categoria",
-            TARGET_COLUMN_5,
-            TARGET_COLUMN_2,
-            "topic_nmf",
-        ]
-        if col in df_nmf.columns
+def save_kmeans_correlation_matrix(df_kmeans: pd.DataFrame) -> None:
+    numeric_columns = [
+        column
+        for column in df_kmeans.select_dtypes(include="number").columns
+        if column != "id"
     ]
 
-    assignments_path = METRICS_DIR / "nmf_assignments.csv"
-    df_nmf[output_columns].to_csv(assignments_path, index=False, encoding="utf-8")
-    print(f"[unsupervised] Assignacions NMF desades a: {assignments_path}")
+    if "cluster_kmeans" not in numeric_columns or len(numeric_columns) < 2:
+        print("[unsupervised] No hi ha prou variables numèriques per fer la correlació.")
+        return
 
-    topic_sizes = df_nmf["topic_nmf"].value_counts().sort_index()
+    correlation_matrix = df_kmeans[numeric_columns].corr()
 
-    plt.figure(figsize=(8, 5))
-    topic_sizes.plot(kind="bar")
-    plt.title("Mida dels temes - NMF")
-    plt.xlabel("Tema")
-    plt.ylabel("Nombre de receptes")
+    correlation_path = METRICS_DIR / "kmeans_correlation_matrix.csv"
+    correlation_matrix.to_csv(correlation_path, encoding="utf-8")
+
+    print("\n[unsupervised] Matriu de correlació KMeans:")
+    print(correlation_matrix)
+    print(f"[unsupervised] Matriu de correlació desada a: {correlation_path}")
+
+    figure_size = max(8, min(14, len(correlation_matrix.columns) * 0.8))
+    fig, ax = plt.subplots(figsize=(figure_size, figure_size))
+    image = ax.imshow(correlation_matrix, cmap="coolwarm", vmin=-1, vmax=1)
+
+    ax.set_xticks(range(len(correlation_matrix.columns)))
+    ax.set_yticks(range(len(correlation_matrix.index)))
+    ax.set_xticklabels(correlation_matrix.columns, rotation=45, ha="right")
+    ax.set_yticklabels(correlation_matrix.index)
+    ax.set_title("Matriu de correlació - KMeans")
+
+    fig.colorbar(image, ax=ax, fraction=0.046, pad=0.04)
     plt.tight_layout()
-    output_path = FIGURES_DIR / "nmf_topic_sizes.png"
+
+    output_path = FIGURES_DIR / "kmeans_correlation_matrix.png"
     plt.savefig(output_path, dpi=150)
-    plt.close()
-    print(f"[unsupervised] Gràfic desat a: {output_path}")
+    plt.close(fig)
 
-    if TARGET_COLUMN_5 in df_nmf.columns:
-        crosstab_5 = pd.crosstab(
-            df_nmf["topic_nmf"],
-            df_nmf[TARGET_COLUMN_5],
-        )
-
-        crosstab_5_path = METRICS_DIR / "nmf_crosstab_5_classes.csv"
-        crosstab_5.to_csv(crosstab_5_path, encoding="utf-8")
-        print(f"[unsupervised] Crosstab NMF 5 classes desada a: {crosstab_5_path}")
-
-        normalized_5 = pd.crosstab(
-            df_nmf["topic_nmf"],
-            df_nmf[TARGET_COLUMN_5],
-            normalize="index",
-        )
-
-        plt.figure(figsize=(9, 5))
-        normalized_5.plot(kind="bar", stacked=True)
-        plt.title("Distribució de dificultat per tema - NMF")
-        plt.xlabel("Tema")
-        plt.ylabel("Proporció")
-        plt.tight_layout()
-        output_path = FIGURES_DIR / "nmf_difficulty_distribution_5_classes.png"
-        plt.savefig(output_path, dpi=150)
-        plt.close()
-        print(f"[unsupervised] Gràfic desat a: {output_path}")
-
-    if TARGET_COLUMN_2 in df_nmf.columns:
-        crosstab_2 = pd.crosstab(
-            df_nmf["topic_nmf"],
-            df_nmf[TARGET_COLUMN_2],
-        )
-
-        crosstab_2_path = METRICS_DIR / "nmf_crosstab_2_classes.csv"
-        crosstab_2.to_csv(crosstab_2_path, encoding="utf-8")
-        print(f"[unsupervised] Crosstab NMF 2 classes desada a: {crosstab_2_path}")
-
-        normalized_2 = pd.crosstab(
-            df_nmf["topic_nmf"],
-            df_nmf[TARGET_COLUMN_2],
-            normalize="index",
-        )
-
-        plt.figure(figsize=(8, 5))
-        normalized_2.plot(kind="bar", stacked=True)
-        plt.title("Distribució binària de dificultat per tema - NMF")
-        plt.xlabel("Tema")
-        plt.ylabel("Proporció")
-        plt.tight_layout()
-        output_path = FIGURES_DIR / "nmf_difficulty_distribution_2_classes.png"
-        plt.savefig(output_path, dpi=150)
-        plt.close()
-        print(f"[unsupervised] Gràfic desat a: {output_path}")
-
-    if "categoria" in df_nmf.columns:
-        crosstab_category = pd.crosstab(
-            df_nmf["topic_nmf"],
-            df_nmf["categoria"],
-        )
-
-        crosstab_category_path = METRICS_DIR / "nmf_crosstab_categoria.csv"
-        crosstab_category.to_csv(crosstab_category_path, encoding="utf-8")
-        print(f"[unsupervised] Crosstab NMF categoria desada a: {crosstab_category_path}")
-
-
-def save_unsupervised_summary(
-    kmeans_metrics: dict,
-    nmf_metrics: dict,
-) -> None:
-    """
-    Desa un resum comparatiu dels models no supervisats.
-    """
-
-    METRICS_DIR.mkdir(parents=True, exist_ok=True)
-
-    summary = pd.DataFrame([kmeans_metrics, nmf_metrics])
-    output_path = METRICS_DIR / "unsupervised_summary.csv"
-
-    summary.to_csv(output_path, index=False, encoding="utf-8")
-
-    print(f"[unsupervised] Resum no supervisat desat a: {output_path}")
+    print(f"[unsupervised] Gràfic de correlació desat a: {output_path}")
 
 
 def run_unsupervised_analysis(df: pd.DataFrame) -> None:
     """
     Executa l'anàlisi no supervisada completa.
 
-    Models:
+    Model:
     1. KMeans per clustering de receptes.
-    2. NMF per extracció de temes latents.
 
-    Cap dels dos models utilitza la variable objectiu per entrenar.
+    El model no utilitza la variable objectiu per entrenar.
     """
 
     print("\n========== MODELS NO SUPERVISATS ==========")
@@ -549,18 +343,6 @@ def run_unsupervised_analysis(df: pd.DataFrame) -> None:
     save_cluster_outputs(
         df_kmeans=df_kmeans,
         metrics=kmeans_metrics,
-    )
-
-    df_nmf, topics_df, nmf_metrics = run_nmf(data)
-    save_nmf_outputs(
-        df_nmf=df_nmf,
-        topics_df=topics_df,
-        metrics=nmf_metrics,
-    )
-
-    save_unsupervised_summary(
-        kmeans_metrics=kmeans_metrics,
-        nmf_metrics=nmf_metrics,
     )
 
     print("\n[unsupervised] Anàlisi no supervisada finalitzada.")

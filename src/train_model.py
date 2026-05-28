@@ -5,12 +5,8 @@ import matplotlib.pyplot as plt
 import pandas as pd
 
 from sklearn.compose import ColumnTransformer
-from sklearn.decomposition import TruncatedSVD
-from sklearn.dummy import DummyClassifier
-from sklearn.ensemble import GradientBoostingClassifier
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.impute import KNNImputer, SimpleImputer
-from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
     ConfusionMatrixDisplay,
     accuracy_score,
@@ -22,8 +18,6 @@ from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.svm import LinearSVC
-from sklearn.tree import DecisionTreeClassifier
-from sklearn.utils.class_weight import compute_sample_weight
 
 from config import (
     FIGURES_DIR,
@@ -42,6 +36,7 @@ EXCLUDED_FEATURE_COLUMNS = {
     "url",
     "recepta",
     "receta",
+    "num_paraules_recepta",
     TARGET_COLUMN_5,
     TARGET_COLUMN_2,
 }
@@ -195,116 +190,6 @@ def build_sparse_preprocessor(
     return ColumnTransformer(transformers=transformers)
 
 
-def build_dense_preprocessor(
-    numeric_features: list[str],
-    categorical_features: list[str],
-) -> ColumnTransformer:
-    transformers = []
-
-    text_pipeline = Pipeline(
-        steps=[
-            (
-                "tfidf",
-                TfidfVectorizer(
-                    max_features=20000,
-                    ngram_range=(1, 2),
-                    min_df=2,
-                ),
-            ),
-            (
-                "svd",
-                TruncatedSVD(
-                    n_components=200,
-                    random_state=RANDOM_STATE,
-                ),
-            ),
-        ]
-    )
-
-    transformers.append(
-        (
-            "text",
-            text_pipeline,
-            TEXT_COLUMN,
-        )
-    )
-
-    if numeric_features:
-        numeric_pipeline = Pipeline(
-            steps=[
-                ("imputer", KNNImputer(n_neighbors=5)),
-                ("scaler", StandardScaler()),
-            ]
-        )
-
-        transformers.append(
-            (
-                "numeric",
-                numeric_pipeline,
-                numeric_features,
-            )
-        )
-
-    if categorical_features:
-        categorical_pipeline = Pipeline(
-            steps=[
-                ("imputer", SimpleImputer(strategy="constant", fill_value="desconegut")),
-                (
-                    "onehot",
-                    OneHotEncoder(
-                        handle_unknown="ignore",
-                        min_frequency=10,
-                        sparse_output=False,
-                    ),
-                ),
-            ]
-        )
-
-        transformers.append(
-            (
-                "categorical",
-                categorical_pipeline,
-                categorical_features,
-            )
-        )
-
-    return ColumnTransformer(
-        transformers=transformers,
-        sparse_threshold=0.0,
-    )
-
-
-def train_dummy_baseline(X_train, y_train):
-    model = DummyClassifier(strategy="most_frequent")
-    model.fit(X_train, y_train)
-
-    return model
-
-
-def train_logistic_regression(X_train, y_train, numeric_features, categorical_features):
-    preprocessor = build_sparse_preprocessor(numeric_features, categorical_features)
-
-    model = Pipeline(
-        steps=[
-            ("preprocessor", preprocessor),
-            (
-                "classifier",
-                LogisticRegression(
-                    max_iter=1500,
-                    class_weight="balanced",
-                    random_state=RANDOM_STATE,
-                ),
-            ),
-        ]
-    )
-
-    print("\n[model] Entrenant Logistic Regression amb text + atributs...")
-    model.fit(X_train, y_train)
-    print("[model] Entrenament finalitzat.")
-
-    return model
-
-
 def train_linear_svc(X_train, y_train, numeric_features, categorical_features):
     preprocessor = build_sparse_preprocessor(numeric_features, categorical_features)
 
@@ -324,65 +209,6 @@ def train_linear_svc(X_train, y_train, numeric_features, categorical_features):
 
     print("\n[model] Entrenant LinearSVC amb text + atributs...")
     model.fit(X_train, y_train)
-    print("[model] Entrenament finalitzat.")
-
-    return model
-
-
-def train_balanced_decision_tree(X_train, y_train, numeric_features, categorical_features):
-    preprocessor = build_sparse_preprocessor(numeric_features, categorical_features)
-
-    model = Pipeline(
-        steps=[
-            ("preprocessor", preprocessor),
-            (
-                "classifier",
-                DecisionTreeClassifier(
-                    class_weight="balanced",
-                    max_depth=35,
-                    min_samples_leaf=10,
-                    random_state=RANDOM_STATE,
-                ),
-            ),
-        ]
-    )
-
-    print("\n[model] Entrenant Balanced Decision Tree amb text + atributs...")
-    model.fit(X_train, y_train)
-    print("[model] Entrenament finalitzat.")
-
-    return model
-
-
-def train_gradient_boosting(X_train, y_train, numeric_features, categorical_features):
-    preprocessor = build_dense_preprocessor(numeric_features, categorical_features)
-
-    model = Pipeline(
-        steps=[
-            ("preprocessor", preprocessor),
-            (
-                "classifier",
-                GradientBoostingClassifier(
-                    n_estimators=100,
-                    learning_rate=0.05,
-                    max_depth=3,
-                    random_state=RANDOM_STATE,
-                ),
-            ),
-        ]
-    )
-
-    sample_weight = compute_sample_weight(
-        class_weight="balanced",
-        y=y_train,
-    )
-
-    print("\n[model] Entrenant Gradient Boosting amb text reduït + atributs...")
-    model.fit(
-        X_train,
-        y_train,
-        classifier__sample_weight=sample_weight,
-    )
     print("[model] Entrenament finalitzat.")
 
     return model
@@ -520,6 +346,47 @@ def save_model_comparison(results: list[dict], output_path: Path) -> Path:
     return output_path
 
 
+def plot_model_comparison(results: list[dict], output_path: Path) -> Path:
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+
+    rows = []
+
+    for result in results:
+        rows.append(
+            {
+                "model_name": result["model_name"],
+                "accuracy": result["accuracy"],
+                "f1_macro": result["f1_macro"],
+                "f1_weighted": result["f1_weighted"],
+            }
+        )
+
+    comparison_df = pd.DataFrame(rows)
+    comparison_df = comparison_df.sort_values(
+        by="f1_macro",
+        ascending=True,
+    )
+    plot_df = comparison_df.set_index("model_name")[
+        ["accuracy", "f1_macro", "f1_weighted"]
+    ]
+
+    fig, ax = plt.subplots(figsize=(10, 6))
+    plot_df.plot(kind="barh", ax=ax)
+    ax.set_title("Comparació dels models supervisats")
+    ax.set_xlabel("Score")
+    ax.set_ylabel("Model")
+    ax.set_xlim(0, 1)
+    ax.legend(title="Mètrica")
+
+    plt.tight_layout()
+    plt.savefig(output_path, dpi=150)
+    plt.close(fig)
+
+    print(f"[model] Gràfic de comparació de models desat a: {output_path}")
+
+    return output_path
+
+
 def run_training_for_target(
     df: pd.DataFrame,
     target_column: str,
@@ -532,99 +399,53 @@ def run_training_for_target(
         target_column=target_column,
     )
 
-    trained_models = {}
-    results = []
+    model_name = "LinearSVC text + features"
+    model = train_linear_svc(
+        X_train,
+        y_train,
+        numeric_features,
+        categorical_features,
+    )
+    result = evaluate_model(
+        model=model,
+        X_test=X_test,
+        y_test=y_test,
+        model_name=model_name,
+    )
+    results = [result]
 
-    model_definitions = [
-        (
-            "Dummy baseline",
-            lambda: train_dummy_baseline(X_train, y_train),
-        ),
-        (
-            "Logistic Regression text + features",
-            lambda: train_logistic_regression(
-                X_train,
-                y_train,
-                numeric_features,
-                categorical_features,
-            ),
-        ),
-        (
-            "LinearSVC text + features",
-            lambda: train_linear_svc(
-                X_train,
-                y_train,
-                numeric_features,
-                categorical_features,
-            ),
-        ),
-        (
-            "Balanced Decision Tree text + features",
-            lambda: train_balanced_decision_tree(
-                X_train,
-                y_train,
-                numeric_features,
-                categorical_features,
-            ),
-        ),
-        (
-            "Gradient Boosting text + features",
-            lambda: train_gradient_boosting(
-                X_train,
-                y_train,
-                numeric_features,
-                categorical_features,
-            ),
-        ),
-    ]
-
-    for model_name, trainer in model_definitions:
-        try:
-            model = trainer()
-            trained_models[model_name] = model
-
-            result = evaluate_model(
-                model=model,
-                X_test=X_test,
-                y_test=y_test,
-                model_name=model_name,
-            )
-            results.append(result)
-
-        except Exception as error:
-            print(f"\n[model] Error entrenant {model_name}: {error}")
-
-    best_result = max(results, key=lambda item: item["f1_macro"])
-    best_model_name = best_result["model_name"]
-    best_model = trained_models[best_model_name]
-
-    print("\n========== MILLOR MODEL ==========")
+    print("\n========== MODEL SUPERVISAT ==========")
     print(f"[model] Target: {target_column}")
-    print(f"[model] Millor model segons F1 macro: {best_model_name}")
-    print(f"[model] Accuracy:    {best_result['accuracy']:.4f}")
-    print(f"[model] F1 macro:    {best_result['f1_macro']:.4f}")
-    print(f"[model] F1 weighted: {best_result['f1_weighted']:.4f}")
+    print(f"[model] Model: {model_name}")
+    print(f"[model] Accuracy:    {result['accuracy']:.4f}")
+    print(f"[model] F1 macro:    {result['f1_macro']:.4f}")
+    print(f"[model] F1 weighted: {result['f1_weighted']:.4f}")
 
     save_classification_report(
-        report=best_result["classification_report"],
-        output_path=METRICS_DIR / f"classification_report_best_model_{output_name}.txt",
+        report=result["classification_report"],
+        output_path=METRICS_DIR / f"classification_report_linear_svc_{output_name}.txt",
     )
 
     save_confusion_matrix(
         y_test=y_test,
-        y_pred=best_result["y_pred"],
+        y_pred=result["y_pred"],
         target_column=target_column,
-        output_path=FIGURES_DIR / f"confusion_matrix_best_model_{output_name}.png",
+        output_path=FIGURES_DIR / f"confusion_matrix_linear_svc_{output_name}.png",
     )
 
     save_model(
-        model=best_model,
-        output_path=MODELS_DIR / f"best_difficulty_classifier_{output_name}.joblib",
+        model=model,
+        output_path=MODELS_DIR / f"linear_svc_difficulty_classifier_{output_name}.joblib",
     )
 
     save_model_comparison(
         results=results,
         output_path=METRICS_DIR / f"model_comparison_{output_name}.csv",
+    )
+
+    plot_model_comparison(
+        results=results,
+        output_path=FIGURES_DIR / f"model_comparison_{output_name}.png",
     )
 
     print("\n[model] Comparació resumida:")

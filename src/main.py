@@ -1,7 +1,7 @@
 from config import PROCESSED_CSV_PATH
-from correlation_analysis import run_dependency_analysis
 from download_data import download_dataset
 from eda import run_eda
+from hypothesis_testing import run_preparation_time_difficulty_test
 from load_data import inspect_dataframe, load_csv
 from preprocessing import preprocess_data, save_processed_data
 from train_model import run_training
@@ -20,16 +20,11 @@ def main() -> None:
     5. Crear atributs derivats.
     6. Desar el dataset processat.
     7. Fer EDA.
-    8. Fer estudi d'associacions amb la variable objectiu.
-    9. Executar models no supervisats:
+    8. Fer contrast d'hipotesis inferencial.
+    9. Executar model no supervisat:
        - KMeans
-       - NMF
-    10. Executar models supervisats:
-       - Dummy baseline
-       - Logistic Regression
-       - LinearSVC
-       - Decision Tree
-       - Gradient Boosting
+    10. Executar model supervisat:
+       - LinearSVC text + features
     """
 
     print("Iniciant pipeline PAC2...")
@@ -49,10 +44,21 @@ def main() -> None:
     )
 
     print(f"\nDataset processat disponible a: {processed_path}")
+    print("\n========== DATASET DESPRES DE LA NETEJA ==========")
+    print(f"Dimensions: {df_processed.shape[0]} files x {df_processed.shape[1]} columnes")
+    print("\nColumnes:")
+    print(list(df_processed.columns))
+    print("\nTipus de dades per atribut:")
+    print(df_processed.dtypes)
+    print("\nValors nuls per columna:")
+    print(df_processed.isna().sum())
+    print(f"\nTotal de valors nuls: {df_processed.isna().sum().sum()}")
+    print("\nPrimeres files:")
+    print(df_processed.head(10))
 
     run_eda(df_processed)
 
-    run_dependency_analysis(df_processed)
+    run_preparation_time_difficulty_test(df_processed)
 
     run_unsupervised_analysis(df_processed)
 
