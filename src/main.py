@@ -1,6 +1,5 @@
 from config import PROCESSED_CSV_PATH
 from download_data import download_dataset
-from eda import run_eda
 from hypothesis_testing import run_preparation_time_difficulty_test
 from load_data import inspect_dataframe, load_csv
 from preprocessing import preprocess_data, save_processed_data
@@ -19,11 +18,10 @@ def main() -> None:
     4. Netejar i transformar les dades.
     5. Crear atributs derivats.
     6. Desar el dataset processat.
-    7. Fer EDA.
-    8. Fer contrast d'hipotesis inferencial.
-    9. Executar model no supervisat:
+    7. Fer contrast d'hipotesis inferencial.
+    8. Executar model no supervisat:
        - KMeans
-    10. Executar model supervisat:
+    9. Executar model supervisat:
        - LinearSVC text + features
     """
 
@@ -55,8 +53,6 @@ def main() -> None:
     print(f"\nTotal de valors nuls: {df_processed.isna().sum().sum()}")
     print("\nPrimeres files:")
     print(df_processed.head(10))
-
-    run_eda(df_processed)
 
     run_preparation_time_difficulty_test(df_processed)
 

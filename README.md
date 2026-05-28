@@ -9,7 +9,7 @@
 
 Aquest projecte es realitaza dins el context de la assignatura **Tipologia i cicle de vida de les dades** del [Máster en Ciència de Dades de la Universitat Oberta de Catalunya](https://www.uoc.edu/ca/estudis/masters/master-universitari-data-science).
 
-Aquest projecte implementa una pipeline completa per treballar amb un dataset de [Recull de Receptes Cat](https://zenodo.org/records/19476031). La pipeline descarrega les dades, les carrega, les neteja, crea variables derivades, genera anàlisi exploratòria, aplica un contrast d'hipòtesis i entrena dos models:
+Aquest projecte implementa una pipeline completa per treballar amb un dataset de [Recull de Receptes Cat](https://zenodo.org/records/19476031). La pipeline descarrega les dades, les carrega, les neteja, crea variables derivades, aplica un contrast d'hipòtesis i entrena dos models:
 
 - Model no supervisat: `KMeans`
 - Model supervisat: `LinearSVC text + features`
@@ -93,10 +93,6 @@ Per terminal es mostra:
 ### Figures
 
 ```text
-outputs/figures/distribucio_dificultat.png
-outputs/figures/distribucio_dificultat_binaria.png
-outputs/figures/top_categories.png
-outputs/figures/temps_per_dificultat.png
 outputs/figures/hypothesis_temps_preparacio_dificultat.png
 outputs/figures/kmeans_cluster_sizes.png
 outputs/figures/kmeans_correlation_matrix.png
